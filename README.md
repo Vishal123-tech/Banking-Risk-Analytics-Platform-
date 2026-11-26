@@ -19,13 +19,14 @@ The live app includes a sidebar page selector, interactive portfolio slicers, ca
 
 This is a synthetic, generic ABS-style auto-loan simulation. It uses Indian-style borrower fields such as INR and CIBIL scores alongside broadly used securitisation concepts such as servicers, repossession, waterfall cash flow, CPR, and stress scenarios. It is not a jurisdiction-specific RBI/Ind AS 109 implementation, a regulatory capital model, or a production credit decision system.
 
-The checked-in sample contains 500 loans, 6,000 DPD snapshots, 12 monthly loss observations, and 375 vintage observations. The small sample is useful for demonstrating engineering and analytics patterns, but it is too small for production model validation.
+The checked-in sample contains **2,000 loans, 24,000 DPD snapshots, 12 monthly loss observations, and 375 vintage observations**. The larger sample improves demonstration and validation stability, but it remains synthetic and is not suitable for production credit decisions.
 
 ## What is working today
 
 - The Streamlit application reads the four checked-in CSV files directly and runs without a database connection.
 - The MySQL folder is an optional warehouse implementation path with DDL, views, indexes, CTEs, window functions, and analytical queries.
 - The baseline PD script uses origination-time features, 3-fold stratified out-of-fold evaluation, calibration diagnostics, and coefficient-based feature importance.
+- The baseline PD script also runs a 3-fold expanding-window temporal validation ordered by `OriginationDate` so future loans are not used to score earlier validation periods.
 - The ECL engine derives DPD-based stages and calculates capped `PD × LGD × EAD × lifetime multiplier` values.
 - The SQL Insights page runs real SQLite queries against the currently filtered portfolio and DPD snapshots.
 - The Power BI report and screenshot gallery provide management-style reporting examples.
@@ -67,16 +68,16 @@ For a printable preview, open powerbi/Securitisation_Risk_Analytics_screenshot_p
 
 ## Key findings from the checked-in sample
 
-- Under the DPD-based staging policy, Stage 1 represents 80.71% of current balance, Stage 2 represents 4.95%, and Stage 3 represents 14.34%; Stage 2 plus Stage 3 therefore accounts for 19.29% of current balance.
-- The largest direct worsening transition in the DPD matrix is Current → 1–29 DPD at 10.00%; 1–29 DPD → 60–89 DPD is 8.38% and 30–59 DPD → 60–89 DPD is 8.25%.
-- Calculated base ECL is ₹8.74 Cr. With the capped per-loan stress calculation, the illustrative 2008 Crisis ECL rises to ₹15.31 Cr, a 75.28% increase. A 50% Base / 20% Mild / 15% Severe / 10% COVID / 5% 2008 scenario mix produces weighted ECL of ₹10.18 Cr.
-- The checked-in sample contains 42 default events out of 500 loans, an observed default rate of 8.4%.
+- Under the DPD-based staging policy, Stage 1 represents **81.25%** of current balance, Stage 2 represents **5.19%**, and Stage 3 represents **13.56%**; Stage 2 plus Stage 3 therefore accounts for **18.75%** of current balance.
+- The largest tracked worsening transition from the Current bucket is **Current → 1–29 DPD at 10.36%**, creating an early-warning collections signal.
+- Calculated base ECL is **₹30.96 Cr**. With the capped per-loan stress calculation, the 2008 Crisis sensitivity rises to **₹55.00 Cr**, a **77.68%** increase. Empirical DPD-calibrated scenario weights produce weighted ECL of **₹36.24 Cr**.
+- The checked-in sample contains **166 default events out of 2,000 loans**, an observed default rate of **8.3%**.
 
 ## Business impact
 
-- Enabled early-warning collections by identifying delinquency migration: Current → 1–29 DPD was 10.00%, while 1–29 DPD → 60–89 DPD was 8.38%.
-- Supported provisioning and risk planning by calculating ₹8.74 Cr base ECL, ₹15.31 Cr under the illustrative 2008 Crisis scenario, and ₹10.18 Cr probability-weighted ECL.
-- Helped prioritize portfolio reviews by quantifying Stage 2/3 exposure at 19.29% of current balance and exposing high-risk servicer concentrations through SQL Insights.
+- Enabled early-warning collections by identifying a **10.36% Current → 1–29 DPD** transition rate in the checked-in snapshot history.
+- Supported provisioning and risk planning by calculating **₹30.96 Cr base ECL**, **₹55.00 Cr under the 2008 Crisis sensitivity**, and **₹36.24 Cr under the empirical scenario mix**.
+- Helped prioritize portfolio reviews by quantifying **18.75% Stage 2/3 exposure** of current balance and exposing high-risk servicer concentrations through SQL Insights.
 
 ## Baseline PD model
 
@@ -87,22 +88,26 @@ The repository includes risk_modeling/pd_model.py, a reproducible logistic-regre
 - Uses origination-time information such as origination CIBIL score, income, DTI, LTV, loan amount, term, rate, borrower profile, vehicle type, channel, and region.
 - Excludes current delinquency, loss, ECL, and default-outcome fields from the feature set to reduce target leakage.
 - Handles missing values, scales numeric features, one-hot encodes categorical features, and fits a regularized logistic regression.
-- Uses a fixed random seed of 42 and 3-fold stratified out-of-fold predictions.
+- Uses a fixed random seed of 42, 3-fold stratified out-of-fold predictions, and 3-fold expanding-window temporal validation ordered by origination date.
 
 ### Sample diagnostics
 
 | Metric | Result |
 | --- | ---: |
-| Rows | 500 |
-| Default events | 42 |
-| Out-of-fold AUC | 0.7252 |
-| Out-of-fold KS | 0.3903 |
-| Mean predicted PD | 0.0836 |
-| Observed default rate | 0.0840 |
-| Brier score | 0.0756 |
-| Calibration absolute error | 0.0004 |
+| Rows | 2,000 |
+| Default events | 166 |
+| Random out-of-fold AUC | 0.7487 |
+| Random out-of-fold KS | 0.4240 |
+| Temporal out-of-fold AUC | 0.7253 |
+| Temporal out-of-fold KS | 0.3910 |
+| Mean predicted PD | 0.0833 |
+| Observed default rate | 0.0830 |
+| Random OOF Brier score | 0.0705 |
+| Temporal Brier score | 0.0682 |
+| Random calibration absolute error | 0.0003 |
+| Temporal calibration absolute error | 0.0186 |
 
-The synthetic generator derives the default label from CIBIL, DTI, LTV, and a random noise term by construction, so this result demonstrates recovery of a known simulated signal rather than production predictive power. The sample is still small and synthetic; the AUC is a reproducible modeling diagnostic, not a validated credit scorecard.
+The synthetic generator derives the default label from CIBIL, DTI, LTV, and a random noise term by construction, so this result demonstrates recovery of a known simulated signal rather than production predictive power. The temporal metrics are calculated on 1,500 later-originated loans using expanding training windows. The sample is still synthetic; these AUC and KS values are reproducible modeling diagnostics, not a validated credit scorecard.
 
 Run it with:
 
@@ -110,7 +115,7 @@ Run it with:
 python risk_modeling/pd_model.py
 ```
 
-The script writes metrics, loan-level PD scores, and `pd_feature_importance.csv` to `outputs/pd_model`. The largest absolute coefficients in the checked-in run are CIBIL score, West region, SUV vehicle type, LTV, and DTI. Coefficients are diagnostic model signals, not causal effects.
+The script writes metrics, loan-level PD scores, and `pd_feature_importance.csv` to `outputs/pd_model`. The largest absolute coefficients in the checked-in run are CIBIL score, LTV, East region, DTI, and Sedan vehicle type. Coefficients are diagnostic model signals, not causal effects.
 
 ## Simplified IFRS 9 and stress assumptions
 
@@ -134,20 +139,26 @@ This remains intentionally simplified. It does not implement:
 - Discounting of expected cash shortfalls at the effective interest rate.
 - Calibrated transition matrices, PIT/TTC PDs, or regulatory capital treatment.
 
-The scenario multipliers and weights are illustrative sensitivity assumptions, not calibrated macroeconomic probabilities. Stress ECL is calculated per loan with PD and LGD caps, then weighted across scenarios:
+The PD and LGD multipliers remain sensitivity shocks rather than calibrated macroeconomic impacts. Scenario weights are now calibrated at runtime from the observed DPD-bucket distribution in the selected snapshot history, then normalised across the five scenario groups. Stress ECL is calculated per loan with PD and LGD caps, then weighted across scenarios:
 
 ```text
 Stress ECL = capped PD × capped LGD × EAD × lifetime multiplier
 Weighted ECL = Σ(Scenario ECL × Scenario Weight) / Σ(Selected Weights)
 ```
 
-| Scenario | PD multiplier | LGD multiplier | Weight |
-| --- | ---: | ---: | ---: |
-| Base | 1.00× | 1.00× | 50% |
-| Mild Recession | 1.25× | 1.10× | 20% |
-| Severe Recession | 1.50× | 1.30× | 15% |
-| COVID Shock | 1.80× | 1.20× | 10% |
-| 2008 Crisis | 2.00× | 1.50× | 5% |
+### Empirical scenario-weight calibration
+
+The calibration maps mutually exclusive observed DPD states to scenario groups:
+
+| Scenario | Observed DPD buckets used |
+| --- | --- |
+| Base | Current |
+| Mild Recession | 1–29 DPD and 30–59 DPD |
+| Severe Recession | 60–89 DPD and 90–119 DPD |
+| COVID Shock | 120+ DPD |
+| 2008 Crisis | Default and Repossessed |
+
+For the checked-in 24,000-snapshot sample, this produces **54.94% Base, 18.34% Mild Recession, 12.62% Severe Recession, 4.95% COVID Shock, and 9.15% 2008 Crisis**. This is a transparent, portfolio-conditioned probability proxy—not a macroeconomic or regulatory probability model. A production implementation should replace it with a historical scenario set linked to unemployment, GDP, rates, recoveries, and observed loss outcomes.
 
 ## Architecture and data flow
 
@@ -173,10 +184,10 @@ The solid paths are the currently working Streamlit, SQLite, PD, and calculated-
 Generate a fresh synthetic portfolio without overwriting the checked-in sample:
 
 ```bash
-python data/generate_synthetic_portfolio.py --seed 42 --output-dir data/generated
+python data/generate_synthetic_portfolio.py --seed 42 --loans 2000 --output-dir data/generated
 ```
 
-The generator creates 500 loans, 6,000 snapshots, 12 monthly loss rows, and 375 vintage rows by default. The fixed seed makes the generated sample repeatable.
+The generator creates **2,000 loans, 24,000 snapshots, 12 monthly loss rows, and 375 vintage rows** by default. The fixed seed makes the generated sample repeatable.
 
 ## SQL scope
 
@@ -226,7 +237,7 @@ The repository also includes a GitHub Actions workflow that compiles the Python 
 ## Repository structure
 
 ```text
-Banking-Risk-Analytics-Platform-/
+Banking-Risk-Analytics-Platform/
 ├── app.py
 ├── data/
 │   ├── auto_loan_securitisation_data.csv
@@ -269,9 +280,9 @@ The platform validates four CSV sources, scores default risk with a leakage-awar
 
 ### Three findings
 
-1. Stage 2 and Stage 3 account for 19.29% of current balance under the explicit DPD-based staging policy.
-2. The largest direct worsening transition is Current → 1–29 DPD at 10.00%; 1–29 DPD → 60–89 DPD is 8.38%.
-3. Calculated base ECL of ₹8.74 Cr increases to ₹15.31 Cr under the illustrative 2008 Crisis scenario; the weighted five-scenario ECL is ₹10.18 Cr.
+1. Stage 2 and Stage 3 account for 18.75% of current balance under the explicit DPD-based staging policy.
+2. The largest tracked worsening transition from the Current bucket is Current → 1–29 DPD at 10.36%.
+3. Calculated base ECL of ₹30.96 Cr increases to ₹55.00 Cr under the 2008 Crisis sensitivity; the empirically weighted five-scenario ECL is ₹36.24 Cr.
 
 ### Three recommendations
 
@@ -297,7 +308,7 @@ Collection Efficiency = AVERAGE(Loss[CollectionEfficiency])
 - Replace synthetic fields with observed loan-level performance and macroeconomic history.
 - Build a larger default sample and recalibrate the PD model before interpreting AUC/KS.
 - Connect the Streamlit app to a production-style warehouse layer such as MySQL or PostgreSQL.
-- Replace the illustrative lifetime multipliers with discounted cash-shortfall ECL and calibrated macroeconomic scenario probabilities.
+- Replace the sensitivity multipliers with discounted cash-shortfall ECL and a macroeconomic scenario model calibrated to historical outcomes.
 - Align the policy framing to a selected jurisdiction, such as RBI/Ind AS 109, if the project is presented as India-specific.
 - Add a native Power BI PDF export after opening the PBIX in Power BI Desktop.
 

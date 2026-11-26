@@ -1,6 +1,6 @@
 # Stress Testing Framework
 
-The dashboard applies illustrative PD and LGD multipliers to the selected base ECL. Stressed PD and LGD are capped at 1.0 before the ECL calculation:
+The dashboard applies capped PD and LGD sensitivity multipliers to the selected base ECL. Stressed PD and LGD are capped at 1.0 before the ECL calculation:
 
 | Scenario | PD multiplier | LGD multiplier |
 | --- | ---: | ---: |
@@ -16,4 +16,12 @@ Stress ECL = Base ECL × capped PD factor × capped LGD factor
 
 ## Interpretation
 
-These scenarios are illustrative sensitivity assumptions for a portfolio project. They are not calibrated macroeconomic scenarios, regulatory capital results, or probability-weighted IFRS 9 forecasts.
+Scenario weights are calibrated from the observed DPD-bucket distribution in the selected snapshot history:
+
+- **Base:** Current.
+- **Mild Recession:** 1–29 DPD and 30–59 DPD.
+- **Severe Recession:** 60–89 DPD and 90–119 DPD.
+- **COVID Shock:** 120+ DPD.
+- **2008 Crisis:** Default and Repossessed.
+
+This is a transparent portfolio-conditioned probability proxy, not a calibrated macroeconomic scenario model or a regulatory capital forecast. The PD and LGD multipliers remain sensitivity shocks until they are replaced with parameters estimated from historical macroeconomic and loss data.

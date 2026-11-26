@@ -16,6 +16,47 @@ import pandas as pd
 
 STAGE_LABELS = {1: "Stage 1", 2: "Stage 2", 3: "Stage 3"}
 LIFETIME_MULTIPLIERS = {1: 1.0, 2: 2.0, 3: 3.0}
+SCENARIO_BUCKETS = {
+    "Base": ("Current",),
+    "Mild Recession": ("1-29 DPD", "30-59 DPD"),
+    "Severe Recession": ("60-89 DPD", "90-119 DPD"),
+    "COVID Shock": ("120+ DPD",),
+    "2008 Crisis": ("Default", "Repossessed"),
+}
+
+
+def calibrated_scenario_weights(
+    snapshots: pd.DataFrame | None = None,
+    portfolio: pd.DataFrame | None = None,
+) -> dict[str, float]:
+    """Calibrate scenario weights from the observed DPD state distribution.
+
+    This is a transparent portfolio-conditioned probability proxy: current and
+    delinquency buckets are mapped to progressively severe scenario groups and
+    normalised to one. It is deliberately not presented as a macroeconomic or
+    regulatory probability model.
+    """
+
+    source = pd.Series(dtype="object")
+    if snapshots is not None and not snapshots.empty and "DPD_Bucket" in snapshots:
+        source = snapshots["DPD_Bucket"].dropna().astype(str)
+    elif portfolio is not None and not portfolio.empty and "DelinquencyStatus" in portfolio:
+        source = portfolio["DelinquencyStatus"].dropna().astype(str)
+
+    if source.empty:
+        equal_weight = 1.0 / len(SCENARIO_BUCKETS)
+        return {name: equal_weight for name in SCENARIO_BUCKETS}
+
+    shares = source.value_counts(normalize=True)
+    raw_weights = {
+        scenario: float(sum(shares.get(bucket, 0.0) for bucket in buckets))
+        for scenario, buckets in SCENARIO_BUCKETS.items()
+    }
+    total = sum(raw_weights.values())
+    if total <= 0:
+        equal_weight = 1.0 / len(SCENARIO_BUCKETS)
+        return {name: equal_weight for name in SCENARIO_BUCKETS}
+    return {name: value / total for name, value in raw_weights.items()}
 
 
 def derive_stage(dpd: pd.Series) -> pd.Series:

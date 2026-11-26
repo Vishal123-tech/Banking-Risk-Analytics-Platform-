@@ -14,7 +14,12 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from risk_modeling.ecl_engine import add_ecl_metrics, stress_ecl_table, weighted_ecl
+from risk_modeling.ecl_engine import (
+    add_ecl_metrics,
+    calibrated_scenario_weights,
+    stress_ecl_table,
+    weighted_ecl,
+)
 
 st.set_page_config(page_title="Banking Risk Analytics Platform", page_icon="🏦", layout="wide")
 
@@ -112,7 +117,6 @@ STRESS_SCENARIOS = {
     "Base": (1.00, 1.00), "Mild Recession": (1.25, 1.10), "Severe Recession": (1.50, 1.30),
     "COVID Shock": (1.80, 1.20), "2008 Crisis": (2.00, 1.50),
 }
-STRESS_WEIGHTS = {"Base": 0.50, "Mild Recession": 0.20, "Severe Recession": 0.15, "COVID Shock": 0.10, "2008 Crisis": 0.05}
 WATERFALL_DEDUCTIONS = {
     "Senior Fees": 500_000, "Class A Interest": 3_000_000, "Class A Principal": 10_000_000,
     "Class B Interest": 1_000_000, "Class B Principal": 3_000_000, "Residual Distribution": 1_500_000,
@@ -673,8 +677,9 @@ def page_stress(theme):
     chosen = chosen or list(STRESS_SCENARIOS)
     scenario_table = stress_ecl_table(loans, STRESS_SCENARIOS)
     st_df = scenario_table[scenario_table["Scenario"].isin(chosen)].copy()
-    weights = {name: STRESS_WEIGHTS[name] for name in chosen}
-    st_df["Scenario Weight"] = st_df["Scenario"].map(weights)
+    calibrated_weights = calibrated_scenario_weights(snaps, loans)
+    weights = {name: calibrated_weights[name] for name in chosen}
+    st_df["Scenario Weight"] = st_df["Scenario"].map(calibrated_weights)
     weighted = weighted_ecl(st_df, weights)
     base_ecl = float(loans["ECL_Model"].sum())
     worst = st_df.loc[st_df["Stress ECL"].idxmax()]
@@ -705,7 +710,9 @@ def page_stress(theme):
         show_df(styled, height=275)
         st.markdown(
             "<div class='note'>Stress ECL is calculated per loan as capped PD × capped LGD × EAD × lifetime multiplier. "
-            "Weighted ECL uses illustrative scenario weights: " + ", ".join(f"{k} {v:.0%}" for k, v in STRESS_WEIGHTS.items()) + ". No macroeconomic series is fitted in this synthetic demo.</div>",
+            "Scenario weights are calibrated from observed DPD-bucket prevalence in the current filtered snapshot: "
+            + ", ".join(f"{k} {v:.0%}" for k, v in calibrated_weights.items())
+            + ". Selecting a subset renormalises the selected weights. The stress multipliers remain sensitivity shocks; no macroeconomic series is fitted in this synthetic demo.</div>",
             unsafe_allow_html=True)
 
     c3, c4 = st.columns(2)

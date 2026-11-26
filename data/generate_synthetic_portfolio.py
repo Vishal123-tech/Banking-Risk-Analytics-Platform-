@@ -184,7 +184,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate reproducible synthetic portfolio CSVs.")
     parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent / "generated")
     parser.add_argument("--seed", type=int, default=SEED)
-    parser.add_argument("--loans", type=int, default=500)
+    parser.add_argument("--loans", type=int, default=2_000)
     args = parser.parse_args()
     rng = np.random.default_rng(args.seed)
     output = args.output_dir

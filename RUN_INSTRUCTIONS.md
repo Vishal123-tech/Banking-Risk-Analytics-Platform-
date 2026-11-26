@@ -29,7 +29,7 @@ Open the local URL shown by Streamlit, normally http://localhost:8501.
 The checked-in sample is preserved. Generate a fresh deterministic sample into a separate folder:
 
 ```bash
-python data/generate_synthetic_portfolio.py --seed 42 --output-dir data/generated
+python data/generate_synthetic_portfolio.py --seed 42 --loans 2000 --output-dir data/generated
 ```
 
 ## Baseline PD model
